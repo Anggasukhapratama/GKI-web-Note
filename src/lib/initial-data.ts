@@ -1,5 +1,9 @@
-import type { AppState, DeliveryPacket, Task } from "@/types/task";
-import { getCurrentMonthKey, getCurrentWeekKey } from "@/lib/cycle-reset";
+import type { AppState, DeliveryPacket, PromptNote, Task } from "@/types/task";
+import {
+  getCurrentMonthKey,
+  getCurrentWeekKey,
+  getOffsetWeekKey,
+} from "@/lib/cycle-reset";
 
 export const STORAGE_KEY = "gki_tegal_task_note_tracker_v1";
 
@@ -202,6 +206,42 @@ export function createInitialTasks(): Task[] {
   ];
 }
 
+export function createInitialPromptNotes(): PromptNote[] {
+  const now = new Date();
+  const isoNow = now.toISOString();
+  const thisWeek = getCurrentWeekKey(now);
+  const lastWeek = getOffsetWeekKey(-1, now);
+
+  return [
+    {
+      id: "prm_1",
+      title: "Poster Ibadah Minggu & Warta Jemaat",
+      weekKey: thisWeek,
+      weekTheme: "Ibadah Minggu Berjalan",
+      promptText:
+        "Warm minimalist church worship background, soft golden morning light streaming through stained glass onto warm cream linen texture, subtle olive branch silhouette at the bottom corners, calm and welcoming atmosphere, clean center space for typography, high resolution, editorial illustration style",
+      negativePrompt: "random text, letters, watermark, dark gloomy colors, blurry",
+      styleTag: "4:5 (IG) • Ilustrasi Hangat",
+      generated: false,
+      createdAt: isoNow,
+      updatedAt: isoNow,
+    },
+    {
+      id: "prm_2",
+      title: "Background Slide Ayat & Pengumuman",
+      weekKey: lastWeek,
+      weekTheme: "Minggu Lalu",
+      promptText:
+        "Serene watercolor landscape of peaceful sunrise over gentle hills, soft sage green and warm amber palette, minimalist composition with ample negative space in the center for readable Bible verse text, gentle paper grain texture, ultra clean",
+      negativePrompt: "text, watermark, people, cluttered details",
+      styleTag: "16:9 (Slide) • Watercolor",
+      generated: true,
+      createdAt: isoNow,
+      updatedAt: isoNow,
+    },
+  ];
+}
+
 export function createInitialAppState(): AppState {
   const tasks = createInitialTasks();
   return {
@@ -217,6 +257,7 @@ export function createInitialAppState(): AppState {
     ],
     deliveryPackets: createInitialDeliveryPackets(),
     deliverySopNote: DEFAULT_DELIVERY_SOP,
+    promptNotes: createInitialPromptNotes(),
     lastWeeklyResetKey: getCurrentWeekKey(),
     lastMonthlyResetKey: getCurrentMonthKey(),
   };

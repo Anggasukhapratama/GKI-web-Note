@@ -1,5 +1,5 @@
 export type CycleType = "mingguan" | "bulanan" | "tahunan";
-export type DashboardTab = CycleType | "antar_surat";
+export type DashboardTab = CycleType | "antar_surat" | "catatan_prompt";
 
 export interface ChecklistItem {
   id: string;
@@ -52,6 +52,19 @@ export interface DeliveryPacket {
   updatedAt: string;
 }
 
+export interface PromptNote {
+  id: string;
+  title: string;
+  weekKey: string;
+  weekTheme: string;
+  promptText: string;
+  negativePrompt: string;
+  styleTag: string;
+  generated: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AppState {
   tasks: Task[];
   activeFocusTaskId: string | null;
@@ -59,6 +72,7 @@ export interface AppState {
   scratchpadItems: ScratchpadItem[];
   deliveryPackets: DeliveryPacket[];
   deliverySopNote: string;
+  promptNotes: PromptNote[];
   lastWeeklyResetKey: string;
   lastMonthlyResetKey: string;
 }

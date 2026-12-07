@@ -11,6 +11,7 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  Sparkles,
   X,
 } from "lucide-react";
 import type {
@@ -18,11 +19,13 @@ import type {
   CycleType,
   DashboardTab,
   DeliveryPacket,
+  PromptNote,
   ScratchpadItem,
   Task,
 } from "@/types/task";
 import {
   applyAutoReset,
+  formatWeekRangeLabel,
   getCurrentMonthKey,
   getCurrentWeekKey,
   getNextFirstOfMonthLabel,
@@ -31,6 +34,7 @@ import {
 import {
   createInitialAppState,
   createInitialDeliveryPackets,
+  createInitialPromptNotes,
   DEFAULT_DELIVERY_SOP,
   STORAGE_KEY,
 } from "@/lib/initial-data";
@@ -43,6 +47,8 @@ import { QuickScratchpad } from "@/components/QuickScratchpad";
 import { NewTaskModal } from "@/components/NewTaskModal";
 import { DeliverySection } from "@/components/DeliverySection";
 import { DeliveryPacketModal } from "@/components/DeliveryPacketModal";
+import { PromptNotesSection } from "@/components/PromptNotesSection";
+import { PromptNoteModal } from "@/components/PromptNoteModal";
 import { DailyImanCard } from "@/components/DailyImanCard";
 
 const DASHBOARD_TABS: {
@@ -75,6 +81,12 @@ const DASHBOARD_TABS: {
     subtitle: "Plastik & Rute Terdekat",
     icon: Send,
   },
+  {
+    id: "catatan_prompt",
+    label: "Catatan Prompt",
+    subtitle: "Prompt Gambar • Per Minggu",
+    icon: Sparkles,
+  },
 ];
 
 export function TaskTrackerApp() {
@@ -86,6 +98,11 @@ export function TaskTrackerApp() {
   const [editingPacket, setEditingPacket] = useState<DeliveryPacket | null>(
     null
   );
+  const [isPromptModalOpen, setIsPromptModalOpen] = useState(false);
+  const [editingPrompt, setEditingPrompt] = useState<PromptNote | null>(null);
+  const [promptDefaultWeekKey, setPromptDefaultWeekKey] = useState<
+    string | undefined
+  >(undefined);
   const [modalPrefillTitle, setModalPrefillTitle] = useState("");
   const [convertingScratchpadId, setConvertingScratchpadId] = useState<
     string | null
@@ -128,6 +145,9 @@ export function TaskTrackerApp() {
               typeof parsed.deliverySopNote === "string"
                 ? parsed.deliverySopNote
                 : DEFAULT_DELIVERY_SOP,
+            promptNotes: Array.isArray(parsed.promptNotes)
+              ? parsed.promptNotes
+              : createInitialPromptNotes(),
             lastWeeklyResetKey: parsed.lastWeeklyResetKey || getCurrentWeekKey(now),
             lastMonthlyResetKey:
               parsed.lastMonthlyResetKey || getCurrentMonthKey(now),
@@ -499,6 +519,78 @@ export function TaskTrackerApp() {
     });
   };
 
+  const handleSavePromptNote = (note: PromptNote) => {
+    setAppState((prev) => {
+      if (!prev) return prev;
+      const exists = prev.promptNotes.some((p) => p.id === note.id);
+      const nextNotes = exists
+        ? prev.promptNotes.map((p) => (p.id === note.id ? note : p))
+        : [note, ...prev.promptNotes];
+      return { ...prev, promptNotes: nextNotes };
+    });
+    showToast(
+      `Prompt "${note.title}" tersimpan untuk pekan ${formatWeekRangeLabel(note.weekKey)}.`
+    );
+  };
+
+  const handleDeletePromptNote = (promptId: string) => {
+    const confirmed = window.confirm("Hapus catatan prompt gambar ini?");
+    if (!confirmed) return;
+    setAppState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        promptNotes: prev.promptNotes.filter((p) => p.id !== promptId),
+      };
+    });
+    showToast("Catatan prompt berhasil dihapus.");
+  };
+
+  const handleTogglePromptGenerated = (promptId: string) => {
+    setAppState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        promptNotes: prev.promptNotes.map((p) =>
+          p.id === promptId
+            ? {
+                ...p,
+                generated: !p.generated,
+                updatedAt: new Date().toISOString(),
+              }
+            : p
+        ),
+      };
+    });
+  };
+
+  const handleDuplicatePromptToCurrentWeek = (source: PromptNote) => {
+    const now = new Date();
+    const isoNow = now.toISOString();
+    const currentWeekKey = getCurrentWeekKey(now);
+    const duplicated: PromptNote = {
+      ...source,
+      id: generateId("prm"),
+      weekKey: currentWeekKey,
+      generated: false,
+      createdAt: isoNow,
+      updatedAt: isoNow,
+    };
+    setAppState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        promptNotes: [duplicated, ...prev.promptNotes],
+      };
+    });
+    setEditingPrompt(duplicated);
+    setPromptDefaultWeekKey(currentWeekKey);
+    setIsPromptModalOpen(true);
+    showToast(
+      `Prompt disalin ke minggu ini (${formatWeekRangeLabel(currentWeekKey)}). Silakan sesuaikan.`
+    );
+  };
+
   const handleExportBackup = () => {
     if (!appState) return;
     const blob = new Blob([JSON.stringify(appState, null, 2)], {
@@ -537,6 +629,9 @@ export function TaskTrackerApp() {
             typeof parsed.deliverySopNote === "string"
               ? parsed.deliverySopNote
               : DEFAULT_DELIVERY_SOP,
+          promptNotes: Array.isArray(parsed.promptNotes)
+            ? parsed.promptNotes
+            : createInitialPromptNotes(),
           lastWeeklyResetKey: parsed.lastWeeklyResetKey || getCurrentWeekKey(),
           lastMonthlyResetKey:
             parsed.lastMonthlyResetKey || getCurrentMonthKey(),
@@ -563,9 +658,14 @@ export function TaskTrackerApp() {
   }
 
   const currentTabTasks =
-    activeTab === "antar_surat" ? [] : tasksByCycle[activeTab];
+    activeTab === "antar_surat" || activeTab === "catatan_prompt"
+      ? []
+      : tasksByCycle[activeTab];
   const defaultModalCycle: CycleType =
-    activeTab === "antar_surat" ? "mingguan" : activeTab;
+    activeTab === "antar_surat" || activeTab === "catatan_prompt"
+      ? "mingguan"
+      : activeTab;
+  const currentWeekKey = getCurrentWeekKey(today);
 
   return (
     <div className="islamic-pattern-bg min-h-screen text-slate-800">
@@ -619,15 +719,22 @@ export function TaskTrackerApp() {
             {/* Cycle & Delivery Tabs Section */}
             <section className="space-y-4">
               {/* Tab Bar */}
-              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
                 {DASHBOARD_TABS.map((tab) => {
                   const Icon = tab.icon;
                   const isDeliveryTab = tab.id === "antar_surat";
+                  const isPromptTab = tab.id === "catatan_prompt";
                   const totalCount = isDeliveryTab
                     ? appState.deliveryPackets.length
+                    : isPromptTab
+                    ? appState.promptNotes.length
                     : tasksByCycle[tab.id as CycleType].length;
                   const doneCount = isDeliveryTab
                     ? appState.deliveryPackets.filter((p) => p.delivered).length
+                    : isPromptTab
+                    ? appState.promptNotes.filter(
+                        (p) => p.weekKey === currentWeekKey
+                      ).length
                     : tasksByCycle[tab.id as CycleType].filter(
                         (t) => getProgressStats(t.checklist).isDone
                       ).length;
@@ -669,8 +776,11 @@ export function TaskTrackerApp() {
                           </span>
                           {totalCount > 0 && (
                             <span className="ml-1.5 text-[10px] text-slate-400">
-                              {doneCount}/{totalCount}{" "}
-                              {isDeliveryTab ? "antar" : "selesai"}
+                              {isPromptTab
+                                ? `${doneCount} minggu ini`
+                                : `${doneCount}/${totalCount} ${
+                                    isDeliveryTab ? "antar" : "selesai"
+                                  }`}
                             </span>
                           )}
                         </div>
@@ -708,6 +818,24 @@ export function TaskTrackerApp() {
                   onSortByNearest={handleSortPacketsByNearest}
                   onMovePacket={handleMoveDeliveryPacket}
                   onResetDeliveryStatus={handleResetDeliveryStatus}
+                />
+              ) : activeTab === "catatan_prompt" ? (
+                <PromptNotesSection
+                  promptNotes={appState.promptNotes}
+                  today={today}
+                  onAddPrompt={(weekKey) => {
+                    setEditingPrompt(null);
+                    setPromptDefaultWeekKey(weekKey);
+                    setIsPromptModalOpen(true);
+                  }}
+                  onEditPrompt={(prompt) => {
+                    setEditingPrompt(prompt);
+                    setPromptDefaultWeekKey(prompt.weekKey);
+                    setIsPromptModalOpen(true);
+                  }}
+                  onDeletePrompt={handleDeletePromptNote}
+                  onToggleGenerated={handleTogglePromptGenerated}
+                  onDuplicateToCurrentWeek={handleDuplicatePromptToCurrentWeek}
                 />
               ) : (
                 <>
@@ -885,6 +1013,19 @@ export function TaskTrackerApp() {
           setEditingPacket(null);
         }}
         onSavePacket={handleSaveDeliveryPacket}
+      />
+
+      {/* Prompt Note Add/Edit Modal */}
+      <PromptNoteModal
+        isOpen={isPromptModalOpen}
+        editingPrompt={editingPrompt}
+        defaultWeekKey={promptDefaultWeekKey}
+        onClose={() => {
+          setIsPromptModalOpen(false);
+          setEditingPrompt(null);
+          setPromptDefaultWeekKey(undefined);
+        }}
+        onSavePrompt={handleSavePromptNote}
       />
     </div>
   );

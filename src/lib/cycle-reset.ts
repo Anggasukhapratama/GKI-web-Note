@@ -107,3 +107,52 @@ export function getNextFirstOfMonthLabel(now = new Date()): string {
     year: "numeric",
   }).format(d);
 }
+
+/**
+ * Converts a YYYY-MM-DD local date string into the Monday YYYY-MM-DD weekKey of that week.
+ */
+export function getWeekKeyFromDateString(dateStr: string): string {
+  const parts = dateStr.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
+    return getCurrentWeekKey();
+  }
+  const [year, month, day] = parts;
+  return getCurrentWeekKey(new Date(year, month - 1, day));
+}
+
+/**
+ * Formats a Monday weekKey (YYYY-MM-DD) into a readable Indonesian range, e.g.:
+ * "7–13 Des 2026" or "30 Nov – 6 Des 2026".
+ */
+export function formatWeekRangeLabel(weekKey: string): string {
+  const parts = weekKey.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
+    return weekKey;
+  }
+  const [year, month, day] = parts;
+  const start = new Date(year, month - 1, day);
+  const end = new Date(year, month - 1, day + 6);
+
+  const shortMonth = (d: Date) =>
+    new Intl.DateTimeFormat("id-ID", { month: "short" }).format(d);
+
+  if (start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear()) {
+    return `${start.getDate()}–${end.getDate()} ${shortMonth(end)} ${end.getFullYear()}`;
+  }
+  if (start.getFullYear() === end.getFullYear()) {
+    return `${start.getDate()} ${shortMonth(start)} – ${end.getDate()} ${shortMonth(end)} ${end.getFullYear()}`;
+  }
+  return `${start.getDate()} ${shortMonth(start)} ${start.getFullYear()} – ${end.getDate()} ${shortMonth(end)} ${end.getFullYear()}`;
+}
+
+/**
+ * Returns the weekKey offset by N weeks from the given date (e.g. -1 for last week).
+ */
+export function getOffsetWeekKey(weekOffset: number, baseDate = new Date()): string {
+  const d = new Date(
+    baseDate.getFullYear(),
+    baseDate.getMonth(),
+    baseDate.getDate() + weekOffset * 7
+  );
+  return getCurrentWeekKey(d);
+}
