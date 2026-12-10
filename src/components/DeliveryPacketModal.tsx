@@ -277,63 +277,69 @@ export function DeliveryPacketModal({
               {letters.map((letter, idx) => (
                 <div
                   key={letter.id}
-                  className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-2"
+                  className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:flex-row sm:items-center sm:p-2"
                 >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[11px] font-bold text-slate-600">
-                    {idx + 1}
-                  </span>
-                  <div className="grid flex-1 gap-2 sm:grid-cols-2">
-                    <input
-                      type="text"
-                      required
-                      value={letter.recipientName}
-                      onChange={(e) =>
-                        handleUpdateLetter(
-                          letter.id,
-                          "recipientName",
-                          e.target.value
-                        )
-                      }
-                      placeholder="Nama Penerima (misal: Bp. Budi)"
-                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-500"
-                    />
-                    <input
-                      type="text"
-                      value={letter.letterTitle}
-                      onChange={(e) =>
-                        handleUpdateLetter(
-                          letter.id,
-                          "letterTitle",
-                          e.target.value
-                        )
-                      }
-                      placeholder="Kode / Jenis Surat (misal: No. 35 D)"
-                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-500"
-                    />
+                  <div className="flex flex-1 items-center gap-2">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[11px] font-bold text-slate-600">
+                      {idx + 1}
+                    </span>
+                    <div className="grid flex-1 gap-2 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        required
+                        value={letter.recipientName}
+                        onChange={(e) =>
+                          handleUpdateLetter(
+                            letter.id,
+                            "recipientName",
+                            e.target.value
+                          )
+                        }
+                        placeholder="Nama Penerima (misal: Bp. Budi)"
+                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-500"
+                      />
+                      <input
+                        type="text"
+                        value={letter.letterTitle}
+                        onChange={(e) =>
+                          handleUpdateLetter(
+                            letter.id,
+                            "letterTitle",
+                            e.target.value
+                          )
+                        }
+                        placeholder="Kode / Jenis Surat (misal: No. 35 D)"
+                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-500"
+                      />
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleLetterRenungan(letter.id)}
-                    title="Tandai dapat renungan (tulisan merah/putih)"
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
-                      letter.getsRenungan
-                        ? "border-rose-300 bg-rose-100 text-rose-700"
-                        : "border-slate-200 bg-slate-50 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                    }`}
-                  >
-                    <BookOpen className="h-3 w-3" />
-                    <span>{letter.getsRenungan ? "Renungan ✓" : "Renungan"}</span>
-                  </button>
-                  {letters.length > 1 && (
+                  <div className="flex items-center justify-between gap-2 pl-8 sm:justify-end sm:pl-0">
                     <button
                       type="button"
-                      onClick={() => handleRemoveLetter(letter.id)}
-                      aria-label="Hapus baris surat"
-                      className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      onClick={() => handleToggleLetterRenungan(letter.id)}
+                      title="Tandai dapat renungan (tulisan merah/putih)"
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                        letter.getsRenungan
+                          ? "border-rose-300 bg-rose-100 text-rose-700"
+                          : "border-slate-200 bg-slate-50 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                      }`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <BookOpen className="h-3 w-3" />
+                      <span>
+                        {letter.getsRenungan ? "Renungan ✓" : "Renungan"}
+                      </span>
                     </button>
-                  )}
+                    {letters.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveLetter(letter.id)}
+                        aria-label="Hapus baris surat"
+                        className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

@@ -151,7 +151,20 @@ export function TaskTrackerApp() {
               ? parsed.scratchpadItems
               : [],
             deliveryPackets: Array.isArray(parsed.deliveryPackets)
-              ? parsed.deliveryPackets
+              ? parsed.deliveryPackets.map((pkt) => ({
+                  ...pkt,
+                  letters: pkt.letters.map((l) =>
+                    l.letterTitle === "No. 72 A" ||
+                    /thio sian lie|eva theresia sulistianti/i.test(
+                      l.recipientName
+                    )
+                      ? {
+                          ...l,
+                          recipientName: "Ibu Tua Theresia Sulistianti",
+                        }
+                      : l
+                  ),
+                }))
               : createInitialDeliveryPackets(),
             deliverySopNote:
               typeof parsed.deliverySopNote === "string"
@@ -785,14 +798,16 @@ export function TaskTrackerApp() {
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 flex max-w-md items-center gap-2.5 rounded-xl border border-teal-200 bg-slate-900 px-4 py-3 text-xs font-medium text-white shadow-lg">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-          <span className="leading-snug">{toastMessage}</span>
+        <div className="fixed bottom-4 left-4 right-4 z-50 flex items-center justify-between gap-2.5 rounded-xl border border-teal-200 bg-slate-900 px-4 py-3 text-xs font-medium text-white shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-md">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span className="leading-snug">{toastMessage}</span>
+          </div>
           <button
             type="button"
             onClick={() => setToastMessage(null)}
             aria-label="Tutup notifikasi"
-            className="ml-1 rounded p-0.5 text-slate-400 hover:text-white"
+            className="ml-1 shrink-0 rounded p-0.5 text-slate-400 hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -820,11 +835,12 @@ export function TaskTrackerApp() {
             {/* Cycle & Delivery Tabs Section */}
             <section className="space-y-4">
               {/* Tab Bar */}
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-                {DASHBOARD_TABS.map((tab) => {
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-2.5 lg:grid-cols-5">
+                {DASHBOARD_TABS.map((tab, tabIdx) => {
                   const Icon = tab.icon;
                   const isDeliveryTab = tab.id === "antar_surat";
                   const isPromptTab = tab.id === "catatan_prompt";
+                  const isLastOddMobile = tabIdx === DASHBOARD_TABS.length - 1;
                   const totalCount = isDeliveryTab
                     ? appState.deliveryPackets.length
                     : isPromptTab
@@ -847,7 +863,8 @@ export function TaskTrackerApp() {
                       type="button"
                       onClick={() => setActiveTab(tab.id)}
                       className={cn(
-                        "flex flex-col gap-2 rounded-2xl border p-3.5 text-left transition",
+                        "flex min-w-0 flex-col gap-2 rounded-2xl border p-3 text-left transition sm:p-3.5",
+                        isLastOddMobile && "col-span-2 sm:col-span-1",
                         isActive
                           ? "border-emerald-700 bg-white shadow-sm ring-2 ring-emerald-700/15"
                           : "border-emerald-900/10 bg-white/85 hover:border-emerald-300 hover:bg-white"

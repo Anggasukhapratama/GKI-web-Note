@@ -913,8 +913,8 @@ const GKI_DELIVERY_SEEDS: SeedHousehold[] = [
   },
   {
     address: "Jl. Segara Wana, Mejasem Asri II",
-    specialNote: "Catatan tulis tangan: Ibu Eva Theresia Sulistianti",
-    recipients: [{ code: "No. 72 A", name: "Ibu Eva Theresia Sulistianti" }],
+    specialNote: "Sebelumnya tertulis Ibu Thio Sian Lie → Ibu Tua Theresia Sulistianti",
+    recipients: [{ code: "No. 72 A", name: "Ibu Tua Theresia Sulistianti" }],
   },
 
   // === LEMBAR 10 ===

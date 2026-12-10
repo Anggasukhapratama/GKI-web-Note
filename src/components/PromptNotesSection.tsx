@@ -212,35 +212,35 @@ export function PromptNotesSection({
       </div>
 
       {/* Action Toolbar + Search */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200/90 bg-white p-3">
+      <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200/90 bg-white p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <button
           type="button"
           onClick={() => onAddPrompt(defaultAddWeekKey)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-900"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-800 px-3.5 py-2.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-900 sm:w-auto sm:py-2"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>Tambah Prompt Gambar</span>
         </button>
 
-        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+        <div className="relative w-full min-w-0 flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari judul, isi prompt, tema, gaya..."
-            className="w-full rounded-lg border border-slate-200 bg-slate-50/70 py-1.5 pl-8 pr-3 text-xs text-slate-800 outline-none transition focus:border-emerald-600 focus:bg-white"
+            className="w-full rounded-lg border border-slate-200 bg-slate-50/70 py-2 pl-8 pr-3 text-xs text-slate-800 outline-none transition focus:border-emerald-600 focus:bg-white sm:py-1.5"
           />
         </div>
       </div>
 
       {/* Weekly Filter & Counter Pills */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
         <button
           type="button"
           onClick={() => setSelectedWeekFilter("semua")}
           className={cn(
-            "rounded-full px-3 py-1 text-xs font-semibold transition",
+            "shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition sm:py-1",
             selectedWeekFilter === "semua"
               ? "bg-slate-900 text-white"
               : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
@@ -253,7 +253,7 @@ export function PromptNotesSection({
           type="button"
           onClick={() => setSelectedWeekFilter("minggu_ini")}
           className={cn(
-            "rounded-full px-3 py-1 text-xs font-semibold transition",
+            "shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition sm:py-1",
             selectedWeekFilter === "minggu_ini"
               ? "bg-emerald-800 text-white"
               : "border border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100"
@@ -270,7 +270,7 @@ export function PromptNotesSection({
               type="button"
               onClick={() => setSelectedWeekFilter(w.weekKey)}
               className={cn(
-                "rounded-full px-3 py-1 text-xs font-semibold transition",
+                "shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition sm:py-1",
                 selectedWeekFilter === w.weekKey
                   ? "bg-indigo-700 text-white"
                   : "border border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:bg-indigo-50/60 hover:text-indigo-800"

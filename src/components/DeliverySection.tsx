@@ -8,12 +8,14 @@ import {
   ArrowUpDown,
   BookOpen,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   ChevronUp,
   Circle,
   Compass,
   Database,
   ExternalLink,
+  ListChecks,
   LocateFixed,
   Mail,
   MapPin,
@@ -22,17 +24,21 @@ import {
   PackageCheck,
   Pencil,
   Phone,
+  Pin,
   Plus,
   RotateCcw,
   Route,
   Search,
+  Square,
   Trash2,
+  X,
 } from "lucide-react";
 import type { DeliveryPacket } from "@/types/task";
 import {
   buildMultiStopMapsBatches,
   buildSingleNavigationUrl,
   GKI_TEGAL_ORIGIN,
+  sortPacketsByNearestRoute,
   type GeoPoint,
 } from "@/lib/delivery-routing";
 import {
@@ -43,6 +49,7 @@ import { cn } from "@/lib/utils";
 
 type DeliveryFilter =
   | "semua"
+  | "pilihan_saya"
   | "belum_packing"
   | "belum_diantar"
   | "dapat_renungan"
@@ -91,6 +98,35 @@ export function DeliverySection({
   const [selectedZone, setSelectedZone] = useState<string>("semua");
   const [searchQuery, setSearchQuery] = useState("");
   const [showSop, setShowSop] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [pinnedStopId, setPinnedStopId] = useState<string | null>(null);
+
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+
+  const toggleSelectPacket = (packetId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(packetId)
+        ? prev.filter((id) => id !== packetId)
+        : [...prev, packetId]
+    );
+  };
+
+  const handleSortSelectedByNearest = () => {
+    const packetMap = new Map(packets.map((p) => [p.id, p]));
+    const selectedPackets = selectedIds
+      .map((id) => packetMap.get(id))
+      .filter((p): p is DeliveryPacket => Boolean(p));
+    if (selectedPackets.length < 2) return;
+    const sorted = sortPacketsByNearestRoute(selectedPackets, routeOrigin);
+    setSelectedIds(sorted.map((p) => p.id));
+  };
+
+  const handleClearSelection = () => {
+    setSelectedIds([]);
+    if (filter === "pilihan_saya") {
+      setFilter("semua");
+    }
+  };
 
   const hasLoadedFullDirectory = useMemo(
     () => packets.some((p) => p.id.startsWith("gki_pkt_")),
@@ -158,7 +194,36 @@ export function DeliverySection({
     });
   }, [packets, selectedZone, searchQuery]);
 
+  const selectedPacketsOrdered = useMemo(() => {
+    const packetMap = new Map(packets.map((p) => [p.id, p]));
+    return selectedIds
+      .map((id) => packetMap.get(id))
+      .filter((p): p is DeliveryPacket => Boolean(p));
+  }, [packets, selectedIds]);
+
+  const selectedPendingPackets = useMemo(
+    () => selectedPacketsOrdered.filter((p) => !p.delivered),
+    [selectedPacketsOrdered]
+  );
+
+  const selectedStats = useMemo(() => {
+    const totalEnvelopes = selectedPacketsOrdered.length;
+    const pendingEnvelopes = selectedPendingPackets.length;
+    const totalLetters = selectedPacketsOrdered.reduce(
+      (sum, p) => sum + p.letters.length,
+      0
+    );
+    const totalRenungan = selectedPacketsOrdered.reduce(
+      (sum, p) => sum + p.letters.filter((l) => l.getsRenungan).length,
+      0
+    );
+    return { totalEnvelopes, pendingEnvelopes, totalLetters, totalRenungan };
+  }, [selectedPacketsOrdered, selectedPendingPackets]);
+
   const filteredPackets = useMemo(() => {
+    if (filter === "pilihan_saya") {
+      return selectedPacketsOrdered;
+    }
     return zoneAndSearchPackets.filter((p) => {
       if (filter === "belum_packing") return !p.packed;
       if (filter === "belum_diantar") return !p.delivered;
@@ -167,19 +232,49 @@ export function DeliverySection({
       if (filter === "selesai") return p.delivered;
       return true;
     });
-  }, [zoneAndSearchPackets, filter]);
+  }, [zoneAndSearchPackets, selectedPacketsOrdered, filter]);
 
   const pendingInScope = useMemo(
     () => zoneAndSearchPackets.filter((p) => !p.delivered),
     [zoneAndSearchPackets]
   );
 
-  const nextStop = pendingInScope[0] ?? null;
-  const afterNextStop = pendingInScope[1] ?? null;
+  const pinnedStop = useMemo(() => {
+    if (!pinnedStopId) return null;
+    const found = packets.find((p) => p.id === pinnedStopId);
+    return found && !found.delivered ? found : null;
+  }, [packets, pinnedStopId]);
+
+  const activeMode: "pinned" | "selected" | "auto" = pinnedStop
+    ? "pinned"
+    : selectedPendingPackets.length > 0
+    ? "selected"
+    : "auto";
+
+  const nextStop =
+    activeMode === "pinned"
+      ? pinnedStop
+      : activeMode === "selected"
+      ? selectedPendingPackets[0] ?? null
+      : pendingInScope[0] ?? null;
+
+  const afterNextStop =
+    activeMode === "selected"
+      ? selectedPendingPackets[1] ?? null
+      : activeMode === "pinned"
+      ? (selectedPendingPackets.find((p) => p.id !== pinnedStop?.id) ??
+          pendingInScope.find((p) => p.id !== pinnedStop?.id) ??
+          null)
+      : pendingInScope[1] ?? null;
 
   const mapsTripBatches = useMemo(
     () => buildMultiStopMapsBatches(pendingInScope, routeOrigin),
     [pendingInScope, routeOrigin]
+  );
+
+  const selectedMapsTripBatches = useMemo(
+    () => buildMultiStopMapsBatches(selectedPendingPackets, routeOrigin),
+    [selectedPendingPackets, routeOrigin]
   );
 
   const isDefaultGkiOrigin =
@@ -310,7 +405,7 @@ export function DeliverySection({
         </span>
       </div>
 
-      {/* PETUNJUK PENGANTARAN BERTAHAP: Tujuan Terdekat Berikutnya */}
+      {/* PETUNJUK PENGANTARAN BERTAHAP: Tujuan Aktif (Pilihan Manual / Pilihan Saya / Otomatis Terdekat) */}
       {nextStop && (
         <div className="rounded-2xl border-2 border-emerald-700/25 bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-900 p-4 text-white shadow-sm sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -320,21 +415,41 @@ export function DeliverySection({
               </span>
               <div>
                 <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                  Petunjuk Tujuan Terdekat Berikutnya
+                  {activeMode === "pinned"
+                    ? "Tujuan Pilihan Manual (Antar Ini Dulu)"
+                    : activeMode === "selected"
+                    ? "Tujuan Berikutnya (Dari Pilihan Saya)"
+                    : "Petunjuk Tujuan Terdekat Berikutnya"}
                 </div>
                 <div className="text-[11px] text-emerald-100/80">
-                  Titik acuan: {routeOrigin.label} • Sisa {pendingInScope.length}{" "}
-                  alamat{selectedZone !== "semua" ? ` di ${selectedZone}` : ""}
+                  Titik acuan: {routeOrigin.label} •{" "}
+                  {activeMode === "selected"
+                    ? `Sisa ${selectedPendingPackets.length} dari ${selectedStats.totalEnvelopes} amplop pilihan`
+                    : `Sisa ${pendingInScope.length} alamat${
+                        selectedZone !== "semua" ? ` di ${selectedZone}` : ""
+                      }`}
                 </div>
               </div>
             </div>
 
-            {nextStop.distanceKm !== null && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-amber-200">
-                <Navigation className="h-3.5 w-3.5" />
-                <span>~{nextStop.distanceKm} km</span>
-              </span>
-            )}
+            <div className="flex items-center gap-1.5">
+              {activeMode === "pinned" && (
+                <button
+                  type="button"
+                  onClick={() => setPinnedStopId(null)}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white/20"
+                >
+                  <X className="h-3 w-3" />
+                  <span>Kembali ke Otomatis</span>
+                </button>
+              )}
+              {nextStop.distanceKm !== null && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-amber-200">
+                  <Navigation className="h-3.5 w-3.5" />
+                  <span>~{nextStop.distanceKm} km</span>
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="mt-3.5 rounded-xl bg-white/10 p-3.5 backdrop-blur-xs">
@@ -402,12 +517,12 @@ export function DeliverySection({
             </div>
           </div>
 
-          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          <div className="mt-3.5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <a
               href={buildSingleNavigationUrl(nextStop.address, routeOrigin)}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-emerald-950 shadow-xs transition hover:bg-amber-300"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-4 py-3 text-xs font-bold text-emerald-950 shadow-xs transition hover:bg-amber-300 sm:w-auto sm:py-2.5"
             >
               <Navigation className="h-4 w-4" />
               <span>Buka Navigasi Google Maps</span>
@@ -416,8 +531,13 @@ export function DeliverySection({
 
             <button
               type="button"
-              onClick={() => onToggleDelivered(nextStop.id)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300/40 bg-emerald-600/90 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-500"
+              onClick={() => {
+                if (pinnedStopId === nextStop.id) {
+                  setPinnedStopId(null);
+                }
+                onToggleDelivered(nextStop.id);
+              }}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-300/40 bg-emerald-600/90 px-4 py-3 text-xs font-bold text-white transition hover:bg-emerald-500 sm:w-auto sm:py-2.5"
             >
               <CheckCircle2 className="h-4 w-4" />
               <span>Sudah Diantar &amp; Lanjut Berikutnya</span>
@@ -427,7 +547,7 @@ export function DeliverySection({
               <button
                 type="button"
                 onClick={() => onTogglePacked(nextStop.id)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20 sm:w-auto"
               >
                 <PackageCheck className="h-4 w-4 text-amber-300" />
                 <span>Tandai Dipacking</span>
@@ -440,6 +560,96 @@ export function DeliverySection({
               <span className="font-semibold text-amber-200">Setelah ini:</span>{" "}
               {afterNextStop.address} ({afterNextStop.letters.length} surat
               {afterNextStop.areaZone ? ` • ${afterNextStop.areaZone}` : ""})
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* PANEL RENCANA ANTAR PILIHAN SAYA (Bebas Pilih Tujuan Sendiri) */}
+      {selectedStats.totalEnvelopes > 0 && (
+        <div className="space-y-3 rounded-2xl border-2 border-indigo-200 bg-indigo-50/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-700 text-white">
+                <ListChecks className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-indigo-950">
+                  Rencana Antar Pilihan Saya ({selectedStats.totalEnvelopes}{" "}
+                  Amplop)
+                </h3>
+                <p className="text-[11px] text-indigo-800/80">
+                  {selectedStats.pendingEnvelopes} belum diantar •{" "}
+                  {selectedStats.totalLetters} surat •{" "}
+                  <strong>{selectedStats.totalRenungan} buku renungan</strong>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleSortSelectedByNearest}
+                disabled={selectedStats.totalEnvelopes < 2}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 disabled:opacity-50"
+              >
+                <ArrowUpDown className="h-3.5 w-3.5" />
+                <span>Urutkan Pilihan Terdekat</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setFilter(filter === "pilihan_saya" ? "semua" : "pilihan_saya")
+                }
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition",
+                  filter === "pilihan_saya"
+                    ? "border-indigo-700 bg-indigo-700 text-white"
+                    : "border-indigo-200 bg-white text-indigo-800 hover:bg-indigo-100"
+                )}
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                <span>
+                  {filter === "pilihan_saya"
+                    ? "Tampilkan Semua"
+                    : "Lihat Pilihan Saja"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleClearSelection}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Kosongkan</span>
+              </button>
+            </div>
+          </div>
+
+          {selectedMapsTripBatches.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-indigo-200/70 pt-2.5">
+              <span className="mr-1 text-[11px] font-bold text-indigo-900">
+                Rute Maps Khusus Pilihan Saya:
+              </span>
+              {selectedMapsTripBatches.map((batch) => (
+                <a
+                  key={batch.tripNumber}
+                  href={batch.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-indigo-800"
+                >
+                  <Navigation className="h-3 w-3" />
+                  <span>
+                    {selectedMapsTripBatches.length === 1
+                      ? `Buka Rute Maps (${batch.stopCount} pilihan)`
+                      : `Trip Pilihan ${batch.tripNumber} (#${batch.startIndex}–#${batch.endIndex})`}
+                  </span>
+                  <ExternalLink className="h-3 w-3 opacity-80" />
+                </a>
+              ))}
             </div>
           )}
         </div>
@@ -477,12 +687,12 @@ export function DeliverySection({
 
       {/* Action Toolbar: Tambah, Urutkan Terdekat (GKI Tegal / GPS), Muat Ulang */}
       <div className="space-y-3 rounded-xl border border-slate-200/90 bg-white p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
             <button
               type="button"
               onClick={onAddPacket}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-teal-800"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-teal-800 sm:w-auto sm:py-2"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Tambah Plastik / Alamat</span>
@@ -493,7 +703,7 @@ export function DeliverySection({
               onClick={onSortByNearestFromGki}
               disabled={packets.length < 2}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition disabled:opacity-50",
+                "inline-flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2.5 text-xs font-semibold transition disabled:opacity-50 sm:w-auto sm:py-2",
                 isDefaultGkiOrigin
                   ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
                   : "border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100"
@@ -507,7 +717,7 @@ export function DeliverySection({
               type="button"
               onClick={onSortByNearestFromGps}
               disabled={packets.length < 2 || isLocatingGps}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 disabled:opacity-50"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 disabled:opacity-50 sm:w-auto sm:py-2"
             >
               <LocateFixed
                 className={cn("h-3.5 w-3.5", isLocatingGps && "animate-spin")}
@@ -585,15 +795,15 @@ export function DeliverySection({
         )}
 
         {/* Search & Wilayah/Zone Filter */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[210px] flex-1">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama jemaat, kode (No. 35 D), atau jalan..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50/70 py-1.5 pl-8 pr-3 text-xs text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white"
+              className="w-full rounded-lg border border-slate-200 bg-slate-50/70 py-2 pl-8 pr-3 text-xs text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white sm:py-1.5"
             />
           </div>
 
@@ -601,7 +811,7 @@ export function DeliverySection({
             value={selectedZone}
             onChange={(e) => setSelectedZone(e.target.value)}
             aria-label="Filter wilayah pengantaran"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600 sm:w-auto sm:py-1.5"
           >
             <option value="semua">
               Semua Wilayah ({packets.length} plastik)
@@ -616,13 +826,21 @@ export function DeliverySection({
       </div>
 
       {/* Filter Pills */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
         {(
           [
             {
               id: "semua",
               label: `Semua (${zoneAndSearchPackets.length})`,
             },
+            ...(selectedStats.totalEnvelopes > 0
+              ? [
+                  {
+                    id: "pilihan_saya" as DeliveryFilter,
+                    label: `Pilihan Saya (${selectedStats.totalEnvelopes})`,
+                  },
+                ]
+              : []),
             {
               id: "belum_packing",
               label: `Belum Dipacking (${
@@ -654,7 +872,7 @@ export function DeliverySection({
             type="button"
             onClick={() => setFilter(item.id)}
             className={cn(
-              "rounded-full px-3 py-1 text-xs font-semibold transition",
+              "shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition sm:py-1",
               filter === item.id
                 ? "bg-slate-900 text-white"
                 : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
@@ -688,6 +906,11 @@ export function DeliverySection({
             ).length;
             const navUrl = buildSingleNavigationUrl(packet.address, routeOrigin);
             const isNextTarget = nextStop?.id === packet.id;
+            const isSelected = selectedIdSet.has(packet.id);
+            const selectedOrder = isSelected
+              ? selectedIds.indexOf(packet.id) + 1
+              : null;
+            const isPinned = pinnedStop?.id === packet.id;
 
             return (
               <article
@@ -696,6 +919,8 @@ export function DeliverySection({
                   "rounded-2xl border bg-white p-4 transition sm:p-5",
                   packet.delivered
                     ? "border-emerald-200 bg-emerald-50/25"
+                    : isSelected
+                    ? "border-indigo-400 bg-indigo-50/20 ring-2 ring-indigo-500/15"
                     : isNextTarget
                     ? "border-emerald-600 ring-2 ring-emerald-600/15"
                     : packet.packed
@@ -822,7 +1047,57 @@ export function DeliverySection({
                   </div>
 
                   {/* Right: Quick Action Icons */}
-                  <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-start">
+                  <div className="flex w-full shrink-0 flex-wrap items-center justify-start gap-1.5 sm:w-auto sm:justify-end sm:self-start">
+                    {!packet.delivered && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectPacket(packet.id)}
+                          title="Pilih bebas untuk dimasukkan ke rencana antar kamu"
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition",
+                            isSelected
+                              ? "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
+                              : "border-indigo-200 bg-indigo-50/70 text-indigo-800 hover:bg-indigo-100"
+                          )}
+                        >
+                          {isSelected ? (
+                            <>
+                              <CheckSquare className="h-3.5 w-3.5" />
+                              <span>Dipilih #{selectedOrder}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Square className="h-3.5 w-3.5" />
+                              <span>Pilih Antar</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isPinned) {
+                              setPinnedStopId(null);
+                            } else {
+                              setPinnedStopId(packet.id);
+                              window.scrollTo({ top: 0, behavior: "smooth" });
+                            }
+                          }}
+                          title="Jadikan alamat ini sebagai tujuan utama sekarang"
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition",
+                            isPinned
+                              ? "border-amber-400 bg-amber-400 text-emerald-950"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
+                          )}
+                        >
+                          <Pin className="h-3.5 w-3.5" />
+                          <span>{isPinned ? "Tujuan Aktif" : "Antar Ini Dulu"}</span>
+                        </button>
+                      </>
+                    )}
+
                     <a
                       href={navUrl}
                       target="_blank"
@@ -976,7 +1251,7 @@ export function DeliverySection({
                       onUpdateDeliveredNote(packet.id, e.target.value)
                     }
                     placeholder="Catatan terima (misal: diterima langsung / satpam)..."
-                    className="min-w-[200px] flex-1 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-1.5 text-xs text-slate-700 outline-none transition focus:border-teal-500 focus:bg-white"
+                    className="w-full min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-teal-500 focus:bg-white sm:min-w-[200px] sm:py-1.5"
                   />
                 </div>
               </article>

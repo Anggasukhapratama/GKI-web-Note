@@ -89,7 +89,7 @@ export function HeaderBar({
         </div>
 
         {/* Right: Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
           <input
             ref={fileInputRef}
             type="file"
@@ -98,48 +98,54 @@ export function HeaderBar({
             className="hidden"
           />
 
-          <button
-            type="button"
-            onClick={onExportBackup}
-            title="Ekspor cadangan data & SOP (JSON)"
-            className="hidden items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-medium text-emerald-900 transition hover:bg-emerald-50 sm:inline-flex"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Cadangkan</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onExportBackup}
+              title="Ekspor cadangan data & SOP (JSON)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-medium text-emerald-900 transition hover:bg-emerald-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Cadangkan</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            title="Pulihkan data dari file cadangan (JSON)"
-            className="hidden items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-medium text-emerald-900 transition hover:bg-emerald-50 sm:inline-flex"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Pulihkan</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Pulihkan data dari file cadangan (JSON)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-medium text-emerald-900 transition hover:bg-emerald-50"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Pulihkan</span>
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={onToggleMobileScratchpad}
-            className="relative inline-flex items-center gap-1.5 rounded-lg border border-amber-300/80 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 xl:hidden"
-          >
-            <StickyNote className="h-4 w-4" />
-            <span>Catatan Kilat</span>
-            {scratchpadCount > 0 && (
-              <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-bold text-white">
-                {scratchpadCount}
-              </span>
-            )}
-          </button>
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={onToggleMobileScratchpad}
+              className="relative inline-flex items-center gap-1.5 rounded-lg border border-amber-300/80 bg-amber-50 px-2.5 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 sm:px-3 xl:hidden"
+            >
+              <StickyNote className="h-4 w-4" />
+              <span className="hidden xs:inline sm:inline">Catatan Kilat</span>
+              <span className="sm:hidden">Catatan</span>
+              {scratchpadCount > 0 && (
+                <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-bold text-white">
+                  {scratchpadCount}
+                </span>
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={onAddTask}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-900 active:scale-[0.99] sm:text-sm"
-          >
-            <Plus className="h-4 w-4 text-amber-300" />
-            <span>Tambah Tugas Baru</span>
-          </button>
+            <button
+              type="button"
+              onClick={onAddTask}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-900 active:scale-[0.99] sm:px-3.5 sm:text-sm"
+            >
+              <Plus className="h-4 w-4 text-amber-300" />
+              <span className="sm:hidden">Tugas Baru</span>
+              <span className="hidden sm:inline">Tambah Tugas Baru</span>
+            </button>
+          </div>
         </div>
       </div>
     </header>
