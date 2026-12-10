@@ -36,6 +36,7 @@ export interface DeliveryLetter {
   id: string;
   recipientName: string;
   letterTitle: string;
+  getsRenungan?: boolean;
 }
 
 export interface DeliveryPacket {
@@ -43,6 +44,9 @@ export interface DeliveryPacket {
   address: string;
   areaZone: string;
   distanceKm: number | null;
+  lat?: number | null;
+  lng?: number | null;
+  specialNote?: string;
   phone: string;
   letters: DeliveryLetter[];
   packed: boolean;

@@ -4,84 +4,15 @@ import {
   getCurrentWeekKey,
   getOffsetWeekKey,
 } from "@/lib/cycle-reset";
+import { createFullGkiDeliveryPackets } from "@/lib/gki-delivery-data";
 
 export const STORAGE_KEY = "gki_tegal_task_note_tracker_v1";
 
 export const DEFAULT_DELIVERY_SOP =
-  "1. Masukkan surat sesuai nama penerima ke dalam masing-masing plastik, lalu centang 'Sudah Dipacking'.\n2. Klik 'Urutkan Alamat Terdekat' sebelum berangkat agar rute pengantaran paling efisien.\n3. Setelah diserahkan, centang 'Sudah Diantar' dan catat siapa yang menerima jika perlu.";
+  "1. Masukkan surat sesuai nama & kode penerima ke dalam masing-masing plastik (perhatikan catatan khusus seperti 'Pisah plastik' atau 'Dapat 1 renungan'), lalu centang 'Sudah Dipacking'.\n2. Klik 'Urutkan Terdekat (dari GKI Tegal)' atau 'Urutkan dari Lokasi Saya (GPS)' sebelum berangkat agar rute paling efisien.\n3. Ikuti kartu 'Petunjuk Tujuan Terdekat Berikutnya' di bagian atas, klik 'Buka Navigasi Google Maps' untuk petunjuk arah, lalu klik 'Sudah Diantar & Lanjut Berikutnya' setelah diserahkan.";
 
 export function createInitialDeliveryPackets(): DeliveryPacket[] {
-  const now = new Date().toISOString();
-
-  return [
-    {
-      id: "pkt_1",
-      address: "Jl. Jenderal Sudirman No. 14, Tegal",
-      areaZone: "Dekat Gereja / Pusat Kota",
-      distanceKm: 0.8,
-      phone: "0812-3456-7890",
-      letters: [
-        {
-          id: "ltr_1a",
-          recipientName: "Bp. Hendra Wijaya",
-          letterTitle: "Surat Undangan Rapat Majelis",
-        },
-        {
-          id: "ltr_1b",
-          recipientName: "Ibu Maria Wijaya",
-          letterTitle: "Surat Kegiatan Komisi Wanita",
-        },
-      ],
-      packed: false,
-      delivered: false,
-      deliveredNote: "",
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: "pkt_2",
-      address: "Jl. Kartini No. 28, Tegal Timur",
-      areaZone: "Wilayah Timur",
-      distanceKm: 1.9,
-      phone: "",
-      letters: [
-        {
-          id: "ltr_2a",
-          recipientName: "Bp. Santoso",
-          letterTitle: "Surat Pemberitahuan / Warta Khusus",
-        },
-      ],
-      packed: false,
-      delivered: false,
-      deliveredNote: "",
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: "pkt_3",
-      address: "Perum Griya Tegal Indah Blok B-5",
-      areaZone: "Wilayah Selatan",
-      distanceKm: 3.4,
-      phone: "0856-9876-5432",
-      letters: [
-        {
-          id: "ltr_3a",
-          recipientName: "Kel. Bp. Agus Pratama",
-          letterTitle: "Surat Pelayanan Jemaat",
-        },
-        {
-          id: "ltr_3b",
-          recipientName: "Sdr. Daniel Pratama",
-          letterTitle: "Surat Komisi Pemuda",
-        },
-      ],
-      packed: false,
-      delivered: false,
-      deliveredNote: "",
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
+  return createFullGkiDeliveryPackets();
 }
 
 export function createInitialTasks(): Task[] {

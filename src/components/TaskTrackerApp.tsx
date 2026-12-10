@@ -38,6 +38,16 @@ import {
   DEFAULT_DELIVERY_SOP,
   STORAGE_KEY,
 } from "@/lib/initial-data";
+import {
+  GKI_TEGAL_ORIGIN,
+  sortPacketsByNearestRoute,
+  type GeoPoint,
+} from "@/lib/delivery-routing";
+import {
+  createFullGkiDeliveryPackets,
+  GKI_DELIVERY_TOTAL_HOUSEHOLDS,
+  GKI_DELIVERY_TOTAL_RECIPIENTS,
+} from "@/lib/gki-delivery-data";
 import { cn, generateId, getProgressStats } from "@/lib/utils";
 import { HeaderBar } from "@/components/HeaderBar";
 import { ActiveFocusCard } from "@/components/ActiveFocusCard";
@@ -108,6 +118,8 @@ export function TaskTrackerApp() {
     string | null
   >(null);
   const [isMobileScratchpadOpen, setIsMobileScratchpadOpen] = useState(false);
+  const [routeOrigin, setRouteOrigin] = useState<GeoPoint>(GKI_TEGAL_ORIGIN);
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [today, setToday] = useState<Date>(() => new Date());
 
@@ -449,6 +461,28 @@ export function TaskTrackerApp() {
     });
   };
 
+  const handleToggleLetterRenungan = (packetId: string, letterId: string) => {
+    setAppState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        deliveryPackets: prev.deliveryPackets.map((p) =>
+          p.id === packetId
+            ? {
+                ...p,
+                letters: p.letters.map((l) =>
+                  l.id === letterId
+                    ? { ...l, getsRenungan: !l.getsRenungan }
+                    : l
+                ),
+                updatedAt: new Date().toISOString(),
+              }
+            : p
+        ),
+      };
+    });
+  };
+
   const handleUpdatePacketDeliveredNote = (packetId: string, note: string) => {
     setAppState((prev) => {
       if (!prev) return prev;
@@ -461,17 +495,84 @@ export function TaskTrackerApp() {
     });
   };
 
-  const handleSortPacketsByNearest = () => {
+  const handleSortPacketsByNearestFromGki = () => {
+    setRouteOrigin(GKI_TEGAL_ORIGIN);
     setAppState((prev) => {
       if (!prev) return prev;
-      const sorted = [...prev.deliveryPackets].sort((a, b) => {
-        const distA = a.distanceKm ?? Number.POSITIVE_INFINITY;
-        const distB = b.distanceKm ?? Number.POSITIVE_INFINITY;
-        return distA - distB;
-      });
-      return { ...prev, deliveryPackets: sorted };
+      return {
+        ...prev,
+        deliveryPackets: sortPacketsByNearestRoute(
+          prev.deliveryPackets,
+          GKI_TEGAL_ORIGIN
+        ),
+      };
     });
-    showToast("Daftar plastik diurutkan dari alamat terdekat terlebih dahulu.");
+    showToast(
+      "Daftar plastik diurutkan berdasarkan rute terdekat dari GKI Tegal."
+    );
+  };
+
+  const handleSortPacketsByNearestFromGps = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      showToast(
+        "Browser ini tidak mendukung GPS. Menggunakan titik awal GKI Tegal."
+      );
+      handleSortPacketsByNearestFromGki();
+      return;
+    }
+
+    setIsLocatingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const gpsOrigin: GeoPoint = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+          label: "Lokasi GPS Saya Sekarang",
+        };
+        setRouteOrigin(gpsOrigin);
+        setAppState((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            deliveryPackets: sortPacketsByNearestRoute(
+              prev.deliveryPackets,
+              gpsOrigin
+            ),
+          };
+        });
+        setIsLocatingGps(false);
+        showToast(
+          "Rute berhasil diurutkan dari lokasi GPS kamu saat ini menuju alamat terdekat!"
+        );
+      },
+      () => {
+        setIsLocatingGps(false);
+        showToast(
+          "Izin lokasi GPS tidak aktif / ditolak. Silakan aktifkan lokasi atau gunakan rute dari GKI Tegal."
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handleLoadFullGkiDirectory = () => {
+    const confirmed = window.confirm(
+      `Muat daftar lengkap ${GKI_DELIVERY_TOTAL_HOUSEHOLDS} amplop alamat (${GKI_DELIVERY_TOTAL_RECIPIENTS} penerima) dari 16 lembar jemaat GKI Tegal? Daftar akan otomatis diurutkan dari yang terdekat dengan GKI Tegal. (Tugas, SOP, Catatan Kilat, dan Catatan Prompt kamu tidak akan berubah.)`
+    );
+    if (!confirmed) return;
+
+    const fullList = createFullGkiDeliveryPackets();
+    setRouteOrigin(GKI_TEGAL_ORIGIN);
+    setAppState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        deliveryPackets: fullList,
+      };
+    });
+    showToast(
+      `Berhasil memuat ${fullList.length} plastik alamat jemaat GKI Tegal, sudah diurutkan dari yang terdekat!`
+    );
   };
 
   const handleMoveDeliveryPacket = (
@@ -802,6 +903,8 @@ export function TaskTrackerApp() {
                 <DeliverySection
                   packets={appState.deliveryPackets}
                   sopNote={appState.deliverySopNote}
+                  routeOrigin={routeOrigin}
+                  isLocatingGps={isLocatingGps}
                   onChangeSopNote={handleChangeDeliverySopNote}
                   onAddPacket={() => {
                     setEditingPacket(null);
@@ -814,8 +917,11 @@ export function TaskTrackerApp() {
                   onDeletePacket={handleDeleteDeliveryPacket}
                   onTogglePacked={handleTogglePacketPacked}
                   onToggleDelivered={handleTogglePacketDelivered}
+                  onToggleLetterRenungan={handleToggleLetterRenungan}
                   onUpdateDeliveredNote={handleUpdatePacketDeliveredNote}
-                  onSortByNearest={handleSortPacketsByNearest}
+                  onSortByNearestFromGki={handleSortPacketsByNearestFromGki}
+                  onSortByNearestFromGps={handleSortPacketsByNearestFromGps}
+                  onLoadFullGkiDirectory={handleLoadFullGkiDirectory}
                   onMovePacket={handleMoveDeliveryPacket}
                   onResetDeliveryStatus={handleResetDeliveryStatus}
                 />

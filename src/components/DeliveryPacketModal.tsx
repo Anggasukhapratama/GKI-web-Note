@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Mail, Plus, Trash2, X } from "lucide-react";
+import { BookOpen, Mail, Plus, Trash2, X } from "lucide-react";
 import type { DeliveryLetter, DeliveryPacket } from "@/types/task";
+import { resolveAddressGeo } from "@/lib/delivery-routing";
 import { generateId } from "@/lib/utils";
 
 interface DeliveryPacketModalProps {
@@ -22,6 +23,7 @@ export function DeliveryPacketModal({
   const [areaZone, setAreaZone] = useState("");
   const [distanceRaw, setDistanceRaw] = useState("");
   const [phone, setPhone] = useState("");
+  const [specialNote, setSpecialNote] = useState("");
   const [letters, setLetters] = useState<DeliveryLetter[]>([]);
 
   useEffect(() => {
@@ -33,6 +35,7 @@ export function DeliveryPacketModal({
         editingPacket.distanceKm !== null ? String(editingPacket.distanceKm) : ""
       );
       setPhone(editingPacket.phone);
+      setSpecialNote(editingPacket.specialNote ?? "");
       setLetters(
         editingPacket.letters.length > 0
           ? editingPacket.letters
@@ -43,6 +46,7 @@ export function DeliveryPacketModal({
       setAreaZone("");
       setDistanceRaw("");
       setPhone("");
+      setSpecialNote("");
       setLetters([
         { id: generateId("ltr"), recipientName: "", letterTitle: "" },
       ]);
@@ -63,8 +67,21 @@ export function DeliveryPacketModal({
   const handleAddLetterRow = () => {
     setLetters((prev) => [
       ...prev,
-      { id: generateId("ltr"), recipientName: "", letterTitle: "" },
+      {
+        id: generateId("ltr"),
+        recipientName: "",
+        letterTitle: "",
+        getsRenungan: false,
+      },
     ]);
+  };
+
+  const handleToggleLetterRenungan = (id: string) => {
+    setLetters((prev) =>
+      prev.map((l) =>
+        l.id === id ? { ...l, getsRenungan: !l.getsRenungan } : l
+      )
+    );
   };
 
   const handleUpdateLetter = (
@@ -104,12 +121,16 @@ export function DeliveryPacketModal({
         ? parsedDistance
         : null;
 
+    const geo = resolveAddressGeo(trimmedAddress, areaZone);
     const now = new Date().toISOString();
     const packet: DeliveryPacket = {
       id: editingPacket ? editingPacket.id : generateId("pkt"),
       address: trimmedAddress,
-      areaZone: areaZone.trim(),
-      distanceKm: validDistance,
+      areaZone: areaZone.trim() || geo.zone,
+      distanceKm: validDistance ?? geo.distanceFromGki,
+      lat: geo.lat,
+      lng: geo.lng,
+      specialNote: specialNote.trim(),
       phone: phone.trim(),
       letters: cleanedLetters,
       packed: editingPacket ? editingPacket.packed : false,
@@ -220,6 +241,19 @@ export function DeliveryPacketModal({
             </div>
           </div>
 
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              Catatan Khusus Plastik (Opsional)
+            </label>
+            <input
+              type="text"
+              value={specialNote}
+              onChange={(e) => setSpecialNote(e.target.value)}
+              placeholder="Misal: Pisah plastik, dapat 1 renungan harian..."
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15"
+            />
+          </div>
+
           {/* Letters Inside Plastic */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
             <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -273,10 +307,23 @@ export function DeliveryPacketModal({
                           e.target.value
                         )
                       }
-                      placeholder="Jenis/Perihal Surat (opsional)"
+                      placeholder="Kode / Jenis Surat (misal: No. 35 D)"
                       className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-500"
                     />
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleLetterRenungan(letter.id)}
+                    title="Tandai dapat renungan (tulisan merah/putih)"
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
+                      letter.getsRenungan
+                        ? "border-rose-300 bg-rose-100 text-rose-700"
+                        : "border-slate-200 bg-slate-50 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                    }`}
+                  >
+                    <BookOpen className="h-3 w-3" />
+                    <span>{letter.getsRenungan ? "Renungan ✓" : "Renungan"}</span>
+                  </button>
                   {letters.length > 1 && (
                     <button
                       type="button"

@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -10,7 +11,10 @@ import {
   ChevronDown,
   ChevronUp,
   Circle,
+  Compass,
+  Database,
   ExternalLink,
+  LocateFixed,
   Mail,
   MapPin,
   Navigation,
@@ -20,24 +24,46 @@ import {
   Phone,
   Plus,
   RotateCcw,
+  Route,
+  Search,
   Trash2,
 } from "lucide-react";
 import type { DeliveryPacket } from "@/types/task";
+import {
+  buildMultiStopMapsBatches,
+  buildSingleNavigationUrl,
+  GKI_TEGAL_ORIGIN,
+  type GeoPoint,
+} from "@/lib/delivery-routing";
+import {
+  GKI_DELIVERY_TOTAL_HOUSEHOLDS,
+  GKI_DELIVERY_TOTAL_RECIPIENTS,
+} from "@/lib/gki-delivery-data";
 import { cn } from "@/lib/utils";
 
-type DeliveryFilter = "semua" | "belum_packing" | "belum_diantar" | "selesai";
+type DeliveryFilter =
+  | "semua"
+  | "belum_packing"
+  | "belum_diantar"
+  | "dapat_renungan"
+  | "selesai";
 
 interface DeliverySectionProps {
   packets: DeliveryPacket[];
   sopNote: string;
+  routeOrigin: GeoPoint;
+  isLocatingGps: boolean;
   onChangeSopNote: (note: string) => void;
   onAddPacket: () => void;
   onEditPacket: (packet: DeliveryPacket) => void;
   onDeletePacket: (packetId: string) => void;
   onTogglePacked: (packetId: string) => void;
   onToggleDelivered: (packetId: string) => void;
+  onToggleLetterRenungan: (packetId: string, letterId: string) => void;
   onUpdateDeliveredNote: (packetId: string, note: string) => void;
-  onSortByNearest: () => void;
+  onSortByNearestFromGki: () => void;
+  onSortByNearestFromGps: () => void;
+  onLoadFullGkiDirectory: () => void;
   onMovePacket: (packetId: string, direction: "up" | "down") => void;
   onResetDeliveryStatus: () => void;
 }
@@ -45,66 +71,162 @@ interface DeliverySectionProps {
 export function DeliverySection({
   packets,
   sopNote,
+  routeOrigin,
+  isLocatingGps,
   onChangeSopNote,
   onAddPacket,
   onEditPacket,
   onDeletePacket,
   onTogglePacked,
   onToggleDelivered,
+  onToggleLetterRenungan,
   onUpdateDeliveredNote,
-  onSortByNearest,
+  onSortByNearestFromGki,
+  onSortByNearestFromGps,
+  onLoadFullGkiDirectory,
   onMovePacket,
   onResetDeliveryStatus,
 }: DeliverySectionProps) {
   const [filter, setFilter] = useState<DeliveryFilter>("semua");
+  const [selectedZone, setSelectedZone] = useState<string>("semua");
+  const [searchQuery, setSearchQuery] = useState("");
   const [showSop, setShowSop] = useState(false);
+
+  const hasLoadedFullDirectory = useMemo(
+    () => packets.some((p) => p.id.startsWith("gki_pkt_")),
+    [packets]
+  );
 
   const stats = useMemo(() => {
     const totalPackets = packets.length;
     const totalLetters = packets.reduce((sum, p) => sum + p.letters.length, 0);
+    const totalRenungan = packets.reduce(
+      (sum, p) => sum + p.letters.filter((l) => l.getsRenungan).length,
+      0
+    );
+    const packetsWithRenungan = packets.filter((p) =>
+      p.letters.some((l) => l.getsRenungan)
+    ).length;
     const packedCount = packets.filter((p) => p.packed).length;
     const deliveredCount = packets.filter((p) => p.delivered).length;
-    return { totalPackets, totalLetters, packedCount, deliveredCount };
+    return {
+      totalPackets,
+      totalLetters,
+      totalRenungan,
+      packetsWithRenungan,
+      packedCount,
+      deliveredCount,
+    };
   }, [packets]);
 
-  const filteredPackets = useMemo(() => {
+  // Distinct zones with remaining undelivered counts
+  const zoneOptions = useMemo(() => {
+    const map = new Map<string, { total: number; pending: number }>();
+    for (const p of packets) {
+      const zone = p.areaZone.trim() || "Lainnya";
+      const entry = map.get(zone) ?? { total: 0, pending: 0 };
+      entry.total += 1;
+      if (!p.delivered) entry.pending += 1;
+      map.set(zone, entry);
+    }
+    return Array.from(map.entries()).map(([zone, counts]) => ({
+      zone,
+      total: counts.total,
+      pending: counts.pending,
+    }));
+  }, [packets]);
+
+  // Packets matching zone + search (used for active navigator & Maps trips)
+  const zoneAndSearchPackets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return packets.filter((p) => {
+      if (selectedZone !== "semua") {
+        const zone = p.areaZone.trim() || "Lainnya";
+        if (zone !== selectedZone) return false;
+      }
+      if (!q) return true;
+      return (
+        p.address.toLowerCase().includes(q) ||
+        p.areaZone.toLowerCase().includes(q) ||
+        (p.specialNote ?? "").toLowerCase().includes(q) ||
+        p.letters.some(
+          (l) =>
+            l.recipientName.toLowerCase().includes(q) ||
+            l.letterTitle.toLowerCase().includes(q)
+        )
+      );
+    });
+  }, [packets, selectedZone, searchQuery]);
+
+  const filteredPackets = useMemo(() => {
+    return zoneAndSearchPackets.filter((p) => {
       if (filter === "belum_packing") return !p.packed;
       if (filter === "belum_diantar") return !p.delivered;
+      if (filter === "dapat_renungan")
+        return p.letters.some((l) => l.getsRenungan);
       if (filter === "selesai") return p.delivered;
       return true;
     });
-  }, [packets, filter]);
+  }, [zoneAndSearchPackets, filter]);
 
-  const multiStopMapsUrl = useMemo(() => {
-    const pending = packets.filter((p) => !p.delivered && p.address.trim());
-    if (pending.length === 0) return null;
-    // Google Maps Directions supports origin + up to 9 waypoints + destination
-    const stops = pending.slice(0, 10).map((p) => p.address.trim());
-    const destination = encodeURIComponent(stops[stops.length - 1]);
-    const waypoints = stops
-      .slice(0, -1)
-      .map((addr) => encodeURIComponent(addr))
-      .join("|");
-    const origin = encodeURIComponent("GKI Tegal");
-    return waypoints
-      ? `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&waypoints=${waypoints}&travelmode=driving`
-      : `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving`;
-  }, [packets]);
+  const pendingInScope = useMemo(
+    () => zoneAndSearchPackets.filter((p) => !p.delivered),
+    [zoneAndSearchPackets]
+  );
+
+  const nextStop = pendingInScope[0] ?? null;
+  const afterNextStop = pendingInScope[1] ?? null;
+
+  const mapsTripBatches = useMemo(
+    () => buildMultiStopMapsBatches(pendingInScope, routeOrigin),
+    [pendingInScope, routeOrigin]
+  );
+
+  const isDefaultGkiOrigin =
+    routeOrigin.lat === GKI_TEGAL_ORIGIN.lat &&
+    routeOrigin.lng === GKI_TEGAL_ORIGIN.lng;
 
   return (
     <div className="space-y-4">
+      {/* Banner Muat Daftar Lengkap Jemaat GKI Tegal (12 Lembar) jika belum dimuat */}
+      {!hasLoadedFullDirectory && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-emerald-300 bg-gradient-to-r from-emerald-50 via-teal-50/70 to-amber-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-800 text-amber-300">
+              <Database className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-emerald-950">
+                Daftar Lengkap Pengantaran Jemaat GKI Tegal Siap Dimuat!
+              </h3>
+              <p className="mt-0.5 text-xs text-emerald-900/80">
+                Berisi <strong>{GKI_DELIVERY_TOTAL_HOUSEHOLDS} amplop alamat</strong> (
+                {GKI_DELIVERY_TOTAL_RECIPIENTS} penerima) dari 16 lembar daftar surat, sudah otomatis diurutkan dari yang terdekat dengan GKI Tegal. Data tugas &amp; catatan lainnya tetap aman.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onLoadFullGkiDirectory}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-900"
+          >
+            <Database className="h-4 w-4" />
+            <span>Muat Daftar 16 Lembar</span>
+          </button>
+        </div>
+      )}
+
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
         <div className="rounded-xl border border-slate-200 bg-white p-3.5">
           <div className="text-[11px] font-semibold text-slate-500">
-            Total Plastik / Alamat
+            Total Amplop / Alamat
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-xl font-bold text-slate-900">
               {stats.totalPackets}
             </span>
-            <span className="text-xs text-slate-500">plastik</span>
+            <span className="text-xs text-slate-500">amplop</span>
           </div>
         </div>
 
@@ -120,6 +242,21 @@ export function DeliverySection({
           </div>
         </div>
 
+        <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-3.5">
+          <div className="text-[11px] font-semibold text-rose-800">
+            Total Renungan
+          </div>
+          <div className="mt-1 flex items-baseline gap-1.5">
+            <span className="text-xl font-bold text-rose-700">
+              {stats.totalRenungan}
+            </span>
+            <span className="text-xs text-rose-700/80">buku</span>
+          </div>
+          <div className="mt-0.5 text-[10px] text-rose-700/70">
+            di {stats.packetsWithRenungan} amplop
+          </div>
+        </div>
+
         <div className="rounded-xl border border-slate-200 bg-white p-3.5">
           <div className="text-[11px] font-semibold text-slate-500">
             Sudah Dipacking
@@ -129,12 +266,12 @@ export function DeliverySection({
               {stats.packedCount}
             </span>
             <span className="text-xs text-slate-500">
-              / {stats.totalPackets} plastik
+              / {stats.totalPackets}
             </span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+        <div className="col-span-2 rounded-xl border border-slate-200 bg-white p-3.5 sm:col-span-1">
           <div className="text-[11px] font-semibold text-slate-500">
             Sudah Diantar
           </div>
@@ -143,11 +280,170 @@ export function DeliverySection({
               {stats.deliveredCount}
             </span>
             <span className="text-xs text-slate-500">
-              / {stats.totalPackets} alamat
+              / {stats.totalPackets}
             </span>
           </div>
         </div>
       </div>
+
+      {/* Aturan Amplop & Renungan */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-rose-200/80 bg-white px-3.5 py-2.5 text-xs text-slate-700">
+        <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+          <BookOpen className="h-3.5 w-3.5 text-rose-600" />
+          Aturan Amplop &amp; Renungan:
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-teal-600" />
+          <strong>Warna sama</strong> = 1 amplop
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+            Dapat Renungan
+          </span>
+          = tulisan merah / putih
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-slate-500">
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+            Tanpa Renungan
+          </span>
+          = tulisan hitam (klik badge di nama untuk ubah cepat)
+        </span>
+      </div>
+
+      {/* PETUNJUK PENGANTARAN BERTAHAP: Tujuan Terdekat Berikutnya */}
+      {nextStop && (
+        <div className="rounded-2xl border-2 border-emerald-700/25 bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-900 p-4 text-white shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-400/20 text-amber-300">
+                <Compass className="h-4 w-4" />
+              </span>
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  Petunjuk Tujuan Terdekat Berikutnya
+                </div>
+                <div className="text-[11px] text-emerald-100/80">
+                  Titik acuan: {routeOrigin.label} • Sisa {pendingInScope.length}{" "}
+                  alamat{selectedZone !== "semua" ? ` di ${selectedZone}` : ""}
+                </div>
+              </div>
+            </div>
+
+            {nextStop.distanceKm !== null && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-amber-200">
+                <Navigation className="h-3.5 w-3.5" />
+                <span>~{nextStop.distanceKm} km</span>
+              </span>
+            )}
+          </div>
+
+          <div className="mt-3.5 rounded-xl bg-white/10 p-3.5 backdrop-blur-xs">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="rounded-full bg-amber-400 px-2.5 py-0.5 font-bold text-emerald-950">
+                1 Amplop • {nextStop.letters.length} Surat
+              </span>
+              {nextStop.letters.filter((l) => l.getsRenungan).length > 0 ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500 px-2.5 py-0.5 font-bold text-white">
+                  <BookOpen className="h-3 w-3" />
+                  {nextStop.letters.filter((l) => l.getsRenungan).length} Renungan
+                </span>
+              ) : (
+                <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-medium text-emerald-100/80">
+                  Tanpa Renungan
+                </span>
+              )}
+              {nextStop.areaZone && (
+                <span className="rounded-full bg-white/15 px-2.5 py-0.5 font-semibold text-emerald-50">
+                  {nextStop.areaZone}
+                </span>
+              )}
+              {nextStop.packed && (
+                <span className="rounded-full bg-emerald-400/25 px-2.5 py-0.5 font-semibold text-emerald-100">
+                  Sudah Dipacking ✓
+                </span>
+              )}
+            </div>
+
+            <h3 className="mt-2 flex items-start gap-2 text-base font-bold text-white sm:text-lg">
+              <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+              <span>{nextStop.address}</span>
+            </h3>
+
+            {nextStop.specialNote && (
+              <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-amber-400/20 px-2.5 py-1.5 text-xs font-semibold text-amber-200">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>Catatan Khusus: {nextStop.specialNote}</span>
+              </div>
+            )}
+
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {nextStop.letters.map((l) => (
+                <span
+                  key={l.id}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs",
+                    l.getsRenungan
+                      ? "border border-rose-300/40 bg-rose-500/25 text-white"
+                      : "bg-emerald-950/50 text-emerald-50"
+                  )}
+                >
+                  <Mail className="h-3 w-3 text-amber-300" />
+                  <strong className="font-semibold">{l.recipientName}</strong>
+                  {l.letterTitle && (
+                    <span className="text-emerald-200/80">({l.letterTitle})</span>
+                  )}
+                  {l.getsRenungan && (
+                    <span className="ml-0.5 rounded bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      +Renungan
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+            <a
+              href={buildSingleNavigationUrl(nextStop.address, routeOrigin)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-emerald-950 shadow-xs transition hover:bg-amber-300"
+            >
+              <Navigation className="h-4 w-4" />
+              <span>Buka Navigasi Google Maps</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+
+            <button
+              type="button"
+              onClick={() => onToggleDelivered(nextStop.id)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300/40 bg-emerald-600/90 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-500"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>Sudah Diantar &amp; Lanjut Berikutnya</span>
+            </button>
+
+            {!nextStop.packed && (
+              <button
+                type="button"
+                onClick={() => onTogglePacked(nextStop.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20"
+              >
+                <PackageCheck className="h-4 w-4 text-amber-300" />
+                <span>Tandai Dipacking</span>
+              </button>
+            )}
+          </div>
+
+          {afterNextStop && (
+            <div className="mt-3 border-t border-white/10 pt-2.5 text-[11px] text-emerald-100/80">
+              <span className="font-semibold text-amber-200">Setelah ini:</span>{" "}
+              {afterNextStop.address} ({afterNextStop.letters.length} surat
+              {afterNextStop.areaZone ? ` • ${afterNextStop.areaZone}` : ""})
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Collapsible SOP Panduan Pengantaran */}
       <div className="rounded-xl border border-amber-200/80 bg-amber-50/50">
@@ -179,68 +475,178 @@ export function DeliverySection({
         )}
       </div>
 
-      {/* Action Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200/90 bg-white p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onAddPacket}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-teal-800"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Tambah Plastik / Alamat</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onSortByNearest}
-            disabled={packets.length < 2}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-50"
-          >
-            <ArrowUpDown className="h-3.5 w-3.5" />
-            <span>Urutkan Alamat Terdekat</span>
-          </button>
-
-          {multiStopMapsUrl && (
-            <a
-              href={multiStopMapsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+      {/* Action Toolbar: Tambah, Urutkan Terdekat (GKI Tegal / GPS), Muat Ulang */}
+      <div className="space-y-3 rounded-xl border border-slate-200/90 bg-white p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onAddPacket}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-teal-800"
             >
-              <Navigation className="h-3.5 w-3.5 text-teal-600" />
-              <span>Buka Rute Google Maps</span>
-              <ExternalLink className="h-3 w-3" />
-            </a>
-          )}
+              <Plus className="h-3.5 w-3.5" />
+              <span>Tambah Plastik / Alamat</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onSortByNearestFromGki}
+              disabled={packets.length < 2}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition disabled:opacity-50",
+                isDefaultGkiOrigin
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                  : "border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100"
+              )}
+            >
+              <ArrowUpDown className="h-3.5 w-3.5" />
+              <span>Urutkan Terdekat (dari GKI Tegal)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onSortByNearestFromGps}
+              disabled={packets.length < 2 || isLocatingGps}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 disabled:opacity-50"
+            >
+              <LocateFixed
+                className={cn("h-3.5 w-3.5", isLocatingGps && "animate-spin")}
+              />
+              <span>
+                {isLocatingGps
+                  ? "Mencari GPS..."
+                  : "Urutkan dari Lokasi Saya (GPS)"}
+              </span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hasLoadedFullDirectory && (
+              <button
+                type="button"
+                onClick={onLoadFullGkiDirectory}
+                title="Muat ulang daftar 16 lembar jemaat GKI Tegal"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-emerald-700"
+              >
+                <Database className="h-3 w-3" />
+                <span>Muat Ulang 16 Lembar</span>
+              </button>
+            )}
+            {packets.length > 0 && (
+              <button
+                type="button"
+                onClick={onResetDeliveryStatus}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-teal-700"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Reset Status Antar</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        {packets.length > 0 && (
-          <button
-            type="button"
-            onClick={onResetDeliveryStatus}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-teal-700"
-          >
-            <RotateCcw className="h-3 w-3" />
-            <span>Reset Status Antar</span>
-          </button>
+        {/* Multi-Trip Google Maps Launcher (otomatis dibagi per 10 titik sesuai batas Google Maps) */}
+        {mapsTripBatches.length > 0 && (
+          <div className="rounded-xl border border-teal-100 bg-teal-50/50 p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-950">
+                <Route className="h-3.5 w-3.5 text-teal-700" />
+                <span>
+                  Buka Rute Google Maps (Terurut Terdekat
+                  {selectedZone !== "semua" ? ` • Zona ${selectedZone}` : ""})
+                </span>
+              </span>
+              <span className="text-[11px] text-teal-800/80">
+                {pendingInScope.length} titik belum diantar • dibagi maks. 10
+                titik/trip
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {mapsTripBatches.map((batch) => (
+                <a
+                  key={batch.tripNumber}
+                  href={batch.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-teal-800 shadow-2xs transition hover:border-teal-400 hover:bg-teal-700 hover:text-white"
+                >
+                  <Navigation className="h-3 w-3" />
+                  <span>
+                    {mapsTripBatches.length === 1
+                      ? `Buka Rute Maps (${batch.stopCount} titik)`
+                      : `Trip ${batch.tripNumber} (#${batch.startIndex}–#${batch.endIndex})`}
+                  </span>
+                  <ExternalLink className="h-3 w-3 opacity-75" />
+                </a>
+              ))}
+            </div>
+          </div>
         )}
+
+        {/* Search & Wilayah/Zone Filter */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[210px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama jemaat, kode (No. 35 D), atau jalan..."
+              className="w-full rounded-lg border border-slate-200 bg-slate-50/70 py-1.5 pl-8 pr-3 text-xs text-slate-800 outline-none transition focus:border-teal-600 focus:bg-white"
+            />
+          </div>
+
+          <select
+            value={selectedZone}
+            onChange={(e) => setSelectedZone(e.target.value)}
+            aria-label="Filter wilayah pengantaran"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600"
+          >
+            <option value="semua">
+              Semua Wilayah ({packets.length} plastik)
+            </option>
+            {zoneOptions.map((z) => (
+              <option key={z.zone} value={z.zone}>
+                {z.zone} ({z.pending} sisa / {z.total})
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* Filter Pills */}
       <div className="flex flex-wrap items-center gap-1.5">
         {(
           [
-            { id: "semua", label: `Semua (${stats.totalPackets})` },
+            {
+              id: "semua",
+              label: `Semua (${zoneAndSearchPackets.length})`,
+            },
             {
               id: "belum_packing",
-              label: `Belum Dipacking (${stats.totalPackets - stats.packedCount})`,
+              label: `Belum Dipacking (${
+                zoneAndSearchPackets.filter((p) => !p.packed).length
+              })`,
             },
             {
               id: "belum_diantar",
-              label: `Belum Diantar (${stats.totalPackets - stats.deliveredCount})`,
+              label: `Belum Diantar (${pendingInScope.length})`,
             },
-            { id: "selesai", label: `Selesai Diantar (${stats.deliveredCount})` },
+            {
+              id: "dapat_renungan",
+              label: `Dapat Renungan (${
+                zoneAndSearchPackets.filter((p) =>
+                  p.letters.some((l) => l.getsRenungan)
+                ).length
+              })`,
+            },
+            {
+              id: "selesai",
+              label: `Selesai Diantar (${
+                zoneAndSearchPackets.filter((p) => p.delivered).length
+              })`,
+            },
           ] as { id: DeliveryFilter; label: string }[]
         ).map((item) => (
           <button
@@ -266,10 +672,10 @@ export function DeliverySection({
           <p className="mt-2 text-sm font-semibold text-slate-700">
             {packets.length === 0
               ? "Belum ada daftar plastik pengantaran surat."
-              : "Tidak ada plastik surat pada filter ini."}
+              : "Tidak ada plastik surat yang cocok dengan filter / pencarian ini."}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Tambahkan alamat jemaat beserta rincian 1 atau beberapa surat di dalam 1 plastik.
+            Tambahkan alamat jemaat atau muat daftar lengkap 12 lembar GKI Tegal.
           </p>
         </div>
       ) : (
@@ -277,9 +683,11 @@ export function DeliverySection({
           {filteredPackets.map((packet) => {
             const globalIndex = packets.findIndex((p) => p.id === packet.id);
             const letterCount = packet.letters.length;
-            const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-              packet.address
-            )}`;
+            const renunganCount = packet.letters.filter(
+              (l) => l.getsRenungan
+            ).length;
+            const navUrl = buildSingleNavigationUrl(packet.address, routeOrigin);
+            const isNextTarget = nextStop?.id === packet.id;
 
             return (
               <article
@@ -288,6 +696,8 @@ export function DeliverySection({
                   "rounded-2xl border bg-white p-4 transition sm:p-5",
                   packet.delivered
                     ? "border-emerald-200 bg-emerald-50/25"
+                    : isNextTarget
+                    ? "border-emerald-600 ring-2 ring-emerald-600/15"
                     : packet.packed
                     ? "border-teal-200"
                     : "border-slate-200/90 hover:border-slate-300"
@@ -303,38 +713,49 @@ export function DeliverySection({
                           "flex h-8 w-8 items-center justify-center rounded-xl text-xs font-bold",
                           packet.delivered
                             ? "bg-emerald-600 text-white"
+                            : isNextTarget
+                            ? "bg-amber-400 text-emerald-950"
                             : "bg-teal-700 text-white"
                         )}
                       >
                         #{globalIndex + 1}
                       </span>
-                      {filter === "semua" && packets.length > 1 && (
-                        <div className="flex flex-col gap-0.5">
-                          <button
-                            type="button"
-                            onClick={() => onMovePacket(packet.id, "up")}
-                            disabled={globalIndex === 0}
-                            title="Geser lebih awal"
-                            className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
-                          >
-                            <ArrowUp className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onMovePacket(packet.id, "down")}
-                            disabled={globalIndex === packets.length - 1}
-                            title="Geser lebih akhir"
-                            className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
-                          >
-                            <ArrowDown className="h-3 w-3" />
-                          </button>
-                        </div>
-                      )}
+                      {filter === "semua" &&
+                        selectedZone === "semua" &&
+                        !searchQuery &&
+                        packets.length > 1 && (
+                          <div className="flex flex-col gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => onMovePacket(packet.id, "up")}
+                              disabled={globalIndex === 0}
+                              title="Geser lebih awal"
+                              className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
+                            >
+                              <ArrowUp className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onMovePacket(packet.id, "down")}
+                              disabled={globalIndex === packets.length - 1}
+                              title="Geser lebih akhir"
+                              className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
+                            >
+                              <ArrowDown className="h-3 w-3" />
+                            </button>
+                          </div>
+                        )}
                     </div>
 
                     {/* Address & Metadata */}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {isNextTarget && (
+                          <span className="rounded-full bg-emerald-800 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300">
+                            Tujuan Berikutnya
+                          </span>
+                        )}
+
                         <span
                           className={cn(
                             "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold",
@@ -344,13 +765,24 @@ export function DeliverySection({
                           )}
                         >
                           <Package className="h-3 w-3" />
-                          1 Plastik • {letterCount} Surat
+                          1 Amplop • {letterCount} Surat
                         </span>
+
+                        {renunganCount > 0 ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
+                            <BookOpen className="h-3 w-3" />
+                            {renunganCount} Renungan
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-500">
+                            Tanpa Renungan
+                          </span>
+                        )}
 
                         {packet.distanceKm !== null && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
                             <Navigation className="h-3 w-3 text-teal-600" />
-                            {packet.distanceKm} km
+                            ~{packet.distanceKm} km
                           </span>
                         )}
 
@@ -373,6 +805,13 @@ export function DeliverySection({
                         <span>{packet.address}</span>
                       </h3>
 
+                      {packet.specialNote && (
+                        <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                          <span>{packet.specialNote}</span>
+                        </p>
+                      )}
+
                       {packet.phone && (
                         <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-500">
                           <Phone className="h-3 w-3 text-slate-400" />
@@ -385,14 +824,14 @@ export function DeliverySection({
                   {/* Right: Quick Action Icons */}
                   <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-start">
                     <a
-                      href={mapsUrl}
+                      href={navUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      title="Buka alamat di Google Maps"
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-teal-700 transition hover:border-teal-300 hover:bg-teal-50"
+                      title="Buka petunjuk arah Google Maps ke alamat ini"
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-700 hover:text-white"
                     >
-                      <MapPin className="h-3.5 w-3.5" />
-                      <span>Maps</span>
+                      <Navigation className="h-3.5 w-3.5" />
+                      <span>Navigasi</span>
                     </a>
                     <button
                       type="button"
@@ -415,27 +854,68 @@ export function DeliverySection({
 
                 {/* Letters Inside This Plastic Bag */}
                 <div className="mt-3.5 rounded-xl border border-slate-100 bg-slate-50/80 p-3">
-                  <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Isi Surat di Dalam Plastik Ini ({letterCount})
+                  <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span>Isi Surat di Dalam Amplop Ini ({letterCount})</span>
+                    {renunganCount > 0 && (
+                      <span className="text-rose-700">
+                        Masukkan {renunganCount} Buku Renungan
+                      </span>
+                    )}
                   </div>
                   <ul className="space-y-1.5">
                     {packet.letters.map((letter, idx) => (
                       <li
                         key={letter.id}
-                        className="flex items-start gap-2 text-xs text-slate-700"
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700"
                       >
-                        <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-600" />
-                        <span>
-                          <strong className="text-slate-900">
-                            {idx + 1}. {letter.recipientName}
-                          </strong>
-                          {letter.letterTitle && (
-                            <span className="text-slate-500">
-                              {" "}
-                              — {letter.letterTitle}
-                            </span>
+                        <div className="flex items-start gap-2">
+                          <Mail
+                            className={cn(
+                              "mt-0.5 h-3.5 w-3.5 shrink-0",
+                              letter.getsRenungan
+                                ? "text-rose-600"
+                                : "text-teal-600"
+                            )}
+                          />
+                          <span>
+                            <strong
+                              className={cn(
+                                letter.getsRenungan
+                                  ? "text-rose-800"
+                                  : "text-slate-900"
+                              )}
+                            >
+                              {idx + 1}. {letter.recipientName}
+                            </strong>
+                            {letter.letterTitle && (
+                              <span className="text-slate-500">
+                                {" "}
+                                — {letter.letterTitle}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onToggleLetterRenungan(packet.id, letter.id)
+                          }
+                          title="Klik untuk ubah status Dapat Renungan / Tanpa Renungan"
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold transition",
+                            letter.getsRenungan
+                              ? "border border-rose-200 bg-rose-100 text-rose-700 hover:bg-rose-200"
+                              : "border border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
                           )}
-                        </span>
+                        >
+                          <BookOpen className="h-2.5 w-2.5" />
+                          <span>
+                            {letter.getsRenungan
+                              ? "Dapat Renungan ✓"
+                              : "Tanpa Renungan"}
+                          </span>
+                        </button>
                       </li>
                     ))}
                   </ul>
